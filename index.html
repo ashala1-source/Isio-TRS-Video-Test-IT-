@@ -1,0 +1,160 @@
+
+<!DOCTYPE html>
+<html ng-app="torusApp">
+<head>
+  <meta charset="UTF-8">
+  <title>Isio Video Test (Mock Payload)</title>
+  https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; }
+    button { padding: 10px 20px; font-size: 16px; }
+    iframe { margin-top: 20px; }
+  </style>
+</head>
+<body>
+  <div ng-controller="videoSmartTestController">
+    <button ng-click="getTrsData()" ng-disabled="ui.working" class="btn btn-primary">
+      Get Video
+    </button>
+
+    <p ng-if="ui.working">Your video is on its way. Please wait while we crunch the numbers.</p>
+    <iframe id="videotest" ng-if="ui.loadComplete"
+            height="500"
+            width="800"
+            frameborder="0"
+            allowfullscreen
+            ng-src="{{ ui.url }}">
+    </iframe>
+  </div>
+
+  <script>
+    var torusApp = angular.module('torusApp', []);
+
+    torusApp.factory('videoSmartTestFactory', ['$q', function ($q) {
+      return {
+        getTotalRewardStatement: function () {
+          const deferred = $q.defer();
+          deferred.resolve({
+            displayStatement: {
+              items: [
+                {
+                  childItems: [
+                    { erAmount: 130000, name: "Salary" },
+                    { erAmount: 200, name: "Lunch Allowance" }
+                  ]
+                },
+                {
+                  childItems: [
+                    { erAmount: 1000, name: "Benefit Allowance" },
+                    { erAmount: 29.55, name: "Life Assurance" },
+                    { erAmount: 27.95, name: "Group Income Protection" },
+                    { erAmount: 224.3, name: "Private Medical Insurance" }
+                  ]
+                }
+              ]
+            }
+          });
+          return deferred.promise;
+        },
+        getTotalRewardStatementUserSummary: function () {
+          const deferred = $q.defer();
+          deferred.resolve({ values: ["John"] });
+          return deferred.promise;
+        }
+      };
+    }]);
+
+    torusApp.controller('videoSmartTestController', ['$scope', '$http', '$timeout', 'videoSmartTestFactory', '$q',
+      function ($scope, $http, $timeout, videoSmartTestFactory, $q) {
+
+        $scope.ui = {
+          url: '',
+          data: {},
+          loadComplete: false,
+          working: false
+        };
+
+        let bearerToken = '';
+        const userId = '19089';
+        const tenantSubDomain = 'mockTenant';
+        const tenantId = 'mockTenantId';
+
+        let payload = {
+          campaignId: '267911BC-351D-4765-9A08-F7D68F480E42',
+          istest: true,
+          recordsData: [
+            {
+              year: '2025',
+              userId: userId
+            }
+          ]
+        };
+
+        $scope.getTrsData = function () {
+          const trs = videoSmartTestFactory.getTotalRewardStatement();
+          const forenames = videoSmartTestFactory.getTotalRewardStatementUserSummary();
+
+          $q.all([trs, forenames]).then(rsps => {
+            payload.recordsData[0].firstname = rsps[1].values[0];
+
+            payload.recordsData[0].benefits = rsps[0].displayStatement.items
+              .reduce((acc, item) => {
+                if (Array.isArray(item.childItems)) {
+                  const children = item.childItems.map(({ erAmount, name }) => ({
+                    value: parseFloat(erAmount),
+                    name
+                  }));
+                  acc.push(...children);
+                }
+                return acc;
+              }, []);
+
+            payload.recordsData[0].totalBenefitsAmount = payload.recordsData[0].benefits
+              .reduce((sum, item) => sum + item.value, 0);
+
+            getBearerToken();
+          });
+        };
+
+        const getBearerToken = function () {
+          const data = {
+            idpUrl: "https://accounts-staging.videosmart.com/connect/token",
+            clientID: "ab00b39d-140e-4153-bb90-584e2a8feb64",
+            clientSecret: "FA4FEC60-E31C-44D1-BA39-4C996128FC32"
+          };
+
+          $http({
+            method: 'POST',
+            url: 'https://mwp-live-public-fn.azurewebsites.net/api/GetIdpToken',
+            data: data
+          }).then(function (response) {
+            bearerToken = response.data.access_token;
+            postNewVideoRequest();
+          }, function (rsp) {
+            console.error('Token error:', rsp);
+          });
+        };
+
+        const postNewVideoRequest = function () {
+          const header = {
+            'Authorization': `Bearer ${bearerToken}`,
+            'Content-Type': 'application/json'
+          };
+
+          $scope.ui.working = true;
+
+          const options = { headers: header };
+          $http.post('https://client-staging.vsmart-api.com/render/create', payload, options).then(function (rsp) {
+            $scope.ui.url = rsp.data.outputData[0].url;
+            $scope.ui.loadComplete = true;
+            $scope.ui.working = false;
+          }, function (rsp) {
+            console.error('Video API error:', rsp);
+          });
+        };
+
+      }
+    ]);
+  </script>
+</body>
+</html>
